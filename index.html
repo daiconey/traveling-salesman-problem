@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>巡回セールスマン問題（TSP）と組み合わせ爆発</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; }
+        canvas { touch-action: none; } /* タッチデバイスでのスクロール防止 */
+        
+        .code-container {
+            position: relative;
+            background-color: #1e1e1e;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            overflow-x: auto;
+        }
+        .copy-btn {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.5rem;
+            background-color: #3b82f6;
+            color: white;
+            padding: 0.25rem 0.75rem;
+            border-radius: 0.25rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .copy-btn:hover { background-color: #2563eb; }
+        pre { margin: 0; color: #d4d4d4; font-family: 'Consolas', monospace; font-size: 0.9rem; line-height: 1.4;}
+        .keyword { color: #569cd6; }
+        .function { color: #dcdcaa; }
+        .string { color: #ce9178; }
+        .comment { color: #6a9955; }
+        .number { color: #b5cea8; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 p-4 md:p-8">
+
+<div class="max-w-7xl mx-auto">
+    <!-- ヘッダー -->
+    <header class="mb-8 text-center md:text-left">
+        <h1 class="text-3xl md:text-4xl font-bold text-blue-700 mb-2">🚚 巡回セールスマン問題（TSP）を体験しよう！</h1>
+        <p class="text-lg text-gray-600">複数の都市を1回ずつ訪問し、出発地点に戻ってくる「最短ルート」を見つける問題です。<br class="hidden md:block">一見簡単そうですが、都市の数が増えると計算回数が<strong class="text-red-500 font-bold">爆発的</strong>に増えるという恐ろしい特徴を持っています。</p>
+    </header>
+
+    <div class="flex flex-col lg:flex-row gap-8">
+        <!-- 左カラム：インタラクティブエリア -->
+        <div class="w-full lg:w-1/2 flex flex-col gap-4">
+            <div class="bg-white p-4 rounded-xl shadow-md border border-gray-200">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-xl font-semibold">🗺️ マップ（クリックして都市を追加）</h2>
+                    <span id="cityCountBadge" class="bg-blue-100 text-blue-800 text-sm font-medium px-3 py-1 rounded-full">都市数: 0</span>
+                </div>
+                
+                <!-- 移動ルールの選択 -->
+                <div class="mb-4 bg-gray-50 p-3 rounded-lg border text-sm">
+                    <span class="font-bold text-gray-700 block mb-2 sm:inline sm:mb-0 sm:mr-4">🚶 移動のルール：</span>
+                    <div class="inline-flex flex-wrap gap-3">
+                        <label class="inline-flex items-center cursor-pointer hover:text-blue-600">
+                            <input type="radio" name="distanceMode" value="euclidean" checked class="form-radio text-blue-600 w-4 h-4" onchange="changeMode(this.value)">
+                            <span class="ml-1.5 font-medium">直線（鳥のように）</span>
+                        </label>
+                        <label class="inline-flex items-center cursor-pointer hover:text-blue-600">
+                            <input type="radio" name="distanceMode" value="manhattan" class="form-radio text-blue-600 w-4 h-4" onchange="changeMode(this.value)">
+                            <span class="ml-1.5 font-medium">碁盤目（マンハッタン）</span>
+                        </label>
+                        <label class="inline-flex items-center cursor-pointer hover:text-blue-600">
+                            <input type="radio" name="distanceMode" value="river" class="form-radio text-blue-600 w-4 h-4" onchange="changeMode(this.value)">
+                            <span class="ml-1.5 font-medium">川と橋（障害物）</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- キャンバス -->
+                <div class="relative bg-white border-2 border-dashed border-gray-300 rounded-lg overflow-hidden flex justify-center items-center h-[400px] w-full" id="canvasContainer">
+                    <canvas id="tspCanvas" width="500" height="400" class="cursor-crosshair w-full h-full object-contain"></canvas>
+                </div>
+
+                <!-- コントロールボタン -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
+                    <button onclick="addRandomCity()" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-semibold py-2 px-4 rounded transition" id="addBtn">
+                        ランダム追加
+                    </button>
+                    <button onclick="clearCities()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold py-2 px-4 rounded transition">
+                        クリア
+                    </button>
+                    <button onclick="solveTSP()" id="solveBtn" class="col-span-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded shadow transition flex justify-center items-center">
+                        <span id="solveBtnText">総当たり過程をアニメーション計算</span>
+                    </button>
+                </div>
+                <div id="statusMessage" class="mt-3 text-sm font-semibold text-center h-5 text-red-600"></div>
+                <div id="progressContainer" class="mt-2 w-full bg-gray-200 rounded-full h-2.5 hidden">
+                    <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- 計算結果パネル -->
+            <div class="bg-white p-6 rounded-xl shadow-md border border-gray-200">
+                <h3 class="text-lg font-bold border-b pb-2 mb-4">📊 現在の計算量（組み合わせ爆発）</h3>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-gray-50 p-4 rounded-lg border">
+                        <p class="text-sm text-gray-500 mb-1">都市の数 (N)</p>
+                        <p class="text-3xl font-bold" id="statCities">0</p>
+                    </div>
+                    <div class="bg-red-50 p-4 rounded-lg border border-red-100">
+                        <p class="text-sm text-red-500 mb-1">調べる必要のあるルート数</p>
+                        <p class="text-2xl font-bold text-red-700 break-words" id="statRoutes">0 <span class="text-sm font-normal">通り</span></p>
+                    </div>
+                </div>
+                <p class="text-sm text-gray-600 mt-4 bg-yellow-50 p-3 rounded border border-yellow-200">
+                    💡 <strong>解説:</strong> 出発点を固定し、逆回りのルートを同じとみなすと、計算回数は <code class="bg-white px-1 rounded border">(N - 1)! / 2</code> 通りになります。<br>
+                    都市が10個を超えると、家庭用のPC（ブラウザ）では計算が追いつかなくなるため、このアプリでは<strong>11都市以上での計算に制限</strong>をかけています。
+                </p>
+            </div>
+        </div>
+
+        <!-- 右カラム：解説とコード -->
+        <div class="w-full lg:w-1/2 flex flex-col gap-6">
+            
+            <!-- 解説パネル -->
+            <div class="bg-white p-6 rounded-xl shadow-md border border-gray-200">
+                <h2 class="text-2xl font-bold mb-4 flex items-center">
+                    <span class="text-2xl mr-2">💥</span> なぜ「爆発」するの？
+                </h2>
+                <p class="mb-4">
+                    都市を順番に選ぶ「組み合わせ」は、階乗（かいじょう・！）という計算式で増えていきます。最初は少しずつですが、ある所から宇宙のスケールを超える数になります。
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm text-left border-collapse">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th class="border p-2">都市数</th>
+                                <th class="border p-2">調べるルートの数</th>
+                                <th class="border p-2">スパコン(1秒に1京回計算)でかかる時間</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td class="border p-2 font-bold">5</td><td class="border p-2">12 通り</td><td class="border p-2">一瞬</td></tr>
+                            <tr class="bg-gray-50"><td class="border p-2 font-bold">10</td><td class="border p-2">18万 1440 通り</td><td class="border p-2">一瞬</td></tr>
+                            <tr><td class="border p-2 font-bold">15</td><td class="border p-2">435億 通り</td><td class="border p-2">一瞬</td></tr>
+                            <tr class="bg-red-50"><td class="border p-2 font-bold text-red-600">20</td><td class="border p-2 text-red-600">6京 通り</td><td class="border p-2 text-red-600">約 6 秒</td></tr>
+                            <tr class="bg-red-100"><td class="border p-2 font-bold text-red-700">30</td><td class="border p-2 text-red-700">4.4 × 10<sup>30</sup> 通り</td><td class="border p-2 text-red-700">約 1400万 年！</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mt-4 text-sm text-gray-700">
+                    このように、問題のサイズ（都市数）が少し増えただけで、計算量が天文学的数字に膨れ上がる現象を<strong>組み合わせ爆発</strong>と呼びます。<br>
+                    そのため、現実の物流やカーナビでは、すべてのルートを調べる（総当たり）のではなく、AIやアルゴリズムを使って「完璧ではないが、十分短いルート」を素早く見つける工夫（近似解法）が使われています。
+                </p>
+
+                <!-- 図形的な特徴の解説を追加 -->
+                <div class="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-100">
+                    <h3 class="font-bold text-blue-800 mb-2">💡 現実世界の難しさ（距離のルール）</h3>
+                    <p class="text-sm text-gray-700 mb-2">
+                        左のマップで「移動のルール」を切り替えてみてください。<br>
+                        <strong>碁盤目</strong>にすると、斜めに進めないためL字型に移動します。<strong>川と橋</strong>の場合は、対岸に行くために必ず橋を経由しなければなりません。
+                    </p>
+                    <p class="text-sm text-gray-700">
+                        このように現実の道路網では「直接行けない」「迂回が必要」という制約がつきますが、<strong>「どの順番で回るか（組み合わせの数）」は一切減らないため、組み合わせ爆発は避けられません。</strong> むしろ「AからBに行く道順」も考慮しなければならないため、問題はさらに難しくなります。
+                    </p>
+                </div>
+            </div>
+
+            <!-- Pythonコードパネル -->
+            <div class="bg-white p-6 rounded-xl shadow-md border border-gray-200">
+                <h2 class="text-2xl font-bold mb-4 flex items-center">
+                    <span class="text-2xl mr-2">🐍</span> Pythonで解いてみよう
+                </h2>
+                <p class="mb-3 text-sm">
+                    総当たり（Brute Force）で最短ルートを探すPythonプログラムです。手元の環境で実行して、10都市から11都市に増やした時の「計算時間の遅さ」を体験してみてください。
+                </p>
+                
+                <div class="code-container">
+                    <button class="copy-btn" onclick="copyCode()" id="copyBtn">コピーする</button>
+<pre id="pythonCode"><span class="keyword">import</span> itertools
+<span class="keyword">import</span> math
+<span class="keyword">import</span> time
+
+<span class="keyword">def</span> <span class="function">calculate_distance</span>(city1, city2):
+    <span class="comment"># 【モード1】直線距離（ピタゴラスの定理）</span>
+    <span class="keyword">return</span> math.sqrt((city1[0] - city2[0])**<span class="number">2</span> + (city1[1] - city2[1])**<span class="number">2</span>)
+
+    <span class="comment"># 【モード2】碁盤目状の距離（マンハッタン距離）の場合は上を消して下を使う</span>
+    <span class="comment"># return abs(city1[0] - city2[0]) + abs(city1[1] - city2[1])</span>
+
+<span class="keyword">def</span> <span class="function">solve_tsp_brute_force</span>(cities):
+    n = <span class="keyword">len</span>(cities)
+    <span class="keyword">if</span> n &lt;= <span class="number">2</span>: <span class="keyword">return</span> <span class="number">0</span>, <span class="keyword">list</span>(<span class="keyword">range</span>(n))
+
+    cities_idx = <span class="keyword">list</span>(<span class="keyword">range</span>(n))
+    shortest_distance = <span class="keyword">float</span>(<span class="string">'inf'</span>)
+    best_route = []
+
+    <span class="comment"># 出発点を最初の都市[0]に固定して順列を作成</span>
+    <span class="comment"># (N-1)! 通りの組み合わせをすべて調べる</span>
+    <span class="keyword">for</span> p <span class="keyword">in</span> itertools.permutations(cities_idx[<span class="number">1</span>:]):
+        route = [cities_idx[<span class="number">0</span>]] + <span class="keyword">list</span>(p)
+        
+        <span class="comment"># このルートの合計距離を計算</span>
+        current_distance = <span class="number">0</span>
+        <span class="keyword">for</span> i <span class="keyword">in</span> <span class="keyword">range</span>(n):
+            current_distance += calculate_distance(
+                cities[route[i]], 
+                cities[route[(i+<span class="number">1</span>)%n]] <span class="comment"># 最後は出発点に戻る</span>
+            )
+        
+        <span class="comment"># 今までの最短記録より短ければ更新</span>
+        <span class="keyword">if</span> current_distance &lt; shortest_distance:
+            shortest_distance = current_distance
+            best_route = route
+            
+    <span class="comment"># 出発点を最後に追加してルートを閉じる</span>
+    best_route.append(best_route[<span class="number">0</span>])
+    <span class="keyword">return</span> shortest_distance, best_route
+
+<span class="comment"># テスト用データ (X, Y)</span>
+cities = [
+    (<span class="number">10</span>, <span class="number">20</span>), (<span class="number">50</span>, <span class="number">80</span>), (<span class="number">90</span>, <span class="number">30</span>), (<span class="number">30</span>, <span class="number">70</span>), 
+    (<span class="number">60</span>, <span class="number">10</span>), (<span class="number">80</span>, <span class="number">90</span>), (<span class="number">20</span>, <span class="number">50</span>), (<span class="number">70</span>, <span class="number">60</span>)
+]
+<span class="comment"># ※都市数を11や12に増やすと実行が終わらなくなります！</span>
+
+<span class="keyword">print</span>(<span class="string">f"都市の数: {len(cities)}"</span>)
+start_time = time.time()
+
+dist, route = solve_tsp_brute_force(cities)
+
+end_time = time.time()
+<span class="keyword">print</span>(<span class="string">f"最短距離: {dist:.2f}"</span>)
+<span class="keyword">print</span>(<span class="string">f"最適ルート(インデックス): {route}"</span>)
+<span class="keyword">print</span>(<span class="string">f"計算にかかった時間: {end_time - start_time:.4f} 秒"</span>)
+</pre>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('tspCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvasContainer');
+    let cities = [];
+    let bestRoute = [];
+    const MAX_COMPUTABLE_CITIES = 10; // ブラウザがフリーズしない限界目安
+    
+    // アニメーション制御用変数
+    let isCalculating = false;
+    let animationId = null;
+    let totalRoutesToTest = 0n;
+    let testedRoutesCount = 0n;
+    let currentMode = 'euclidean'; // euclidean, manhattan, river
+
+    // 移動ルールの変更
+    function changeMode(mode) {
+        currentMode = mode;
+        cancelCalculation();
+        bestRoute = [];
+        updateUI();
+        document.getElementById('statusMessage').textContent = '';
+    }
+
+    // キャンバスのリサイズ対応
+    function resizeCanvas() {
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+        draw();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    
+    // 初期化
+    resizeCanvas();
+
+    // クリックで都市を追加
+    canvas.addEventListener('mousedown', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        // 表示サイズと内部解像度の比率を計算
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        
+        const x = (e.clientX - rect.left) * scaleX;
+        const y = (e.clientY - rect.top) * scaleY;
+        
+        cities.push({x, y});
+        bestRoute = []; // 新しい都市が追加されたらルートをリセット
+        updateUI();
+    });
+
+    // ランダムな都市を追加
+    function addRandomCity() {
+        const margin = 30;
+        const x = margin + Math.random() * (canvas.width - margin * 2);
+        const y = margin + Math.random() * (canvas.height - margin * 2);
+        cities.push({x, y});
+        bestRoute = [];
+        updateUI();
+    }
+
+    // 全クリア
+    function clearCities() {
+        cancelCalculation();
+        cities = [];
+        bestRoute = [];
+        updateUI();
+        document.getElementById('statusMessage').textContent = '';
+    }
+
+    // 計算のキャンセル
+    function cancelCalculation() {
+        if (isCalculating) {
+            isCalculating = false;
+            cancelAnimationFrame(animationId);
+            document.getElementById('solveBtnText').textContent = '総当たり過程をアニメーション計算';
+            document.getElementById('solveBtn').classList.replace('bg-red-600', 'bg-blue-600');
+            document.getElementById('solveBtn').classList.replace('hover:bg-red-700', 'hover:bg-blue-700');
+            document.getElementById('addBtn').disabled = false;
+            document.getElementById('progressContainer').classList.add('hidden');
+        }
+    }
+
+    // 階乗の計算 (BigIntを使用して巨大な数に対応)
+    function factorial(n) {
+        if (n === 0n || n === 1n) return 1n;
+        let result = 1n;
+        for (let i = 2n; i <= n; i++) {
+            result *= i;
+        }
+        return result;
+    }
+
+    // UIの更新 (文字や数値の反映と描画)
+    function updateUI() {
+        const n = cities.length;
+        document.getElementById('cityCountBadge').textContent = `都市数: ${n}`;
+        document.getElementById('statCities').textContent = n;
+
+        // 計算ルート数の更新
+        let routesText = "0";
+        if (n >= 3) {
+            // (N-1)! / 2
+            const routes = factorial(BigInt(n - 1)) / 2n;
+            // 数値が大きすぎる場合は指数表記にするなど見やすくする
+            if (routes > 9999999999n) {
+                routesText = routes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+            } else {
+                routesText = routes.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+            }
+        } else if (n === 1 || n === 2) {
+            routesText = "1";
+        }
+        
+        document.getElementById('statRoutes').innerHTML = `${routesText} <span class="text-sm font-normal">通り</span>`;
+
+        // ボタンの制御（10都市を超えたら警告を出して無効化）
+        const solveBtn = document.getElementById('solveBtn');
+        const statusMsg = document.getElementById('statusMessage');
+        if (n > MAX_COMPUTABLE_CITIES) {
+            cancelCalculation();
+            solveBtn.disabled = true;
+            solveBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'bg-red-600', 'hover:bg-red-700');
+            solveBtn.classList.add('bg-gray-400', 'hover:bg-gray-400', 'cursor-not-allowed');
+            statusMsg.textContent = `🛑 組み合わせ爆発！計算回数が多すぎるためストップしました`;
+        } else if (!isCalculating) {
+            solveBtn.disabled = false;
+            solveBtn.classList.remove('bg-gray-400', 'hover:bg-gray-400', 'bg-red-600', 'hover:bg-red-700', 'cursor-not-allowed');
+            solveBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+            statusMsg.textContent = '';
+        }
+
+        draw();
+    }
+
+    // 背景の描画（モードに応じた装飾）
+    function drawBackground() {
+        if (currentMode === 'euclidean') {
+            canvas.style.backgroundColor = '#eff6ff'; // blue-50
+        } else if (currentMode === 'manhattan') {
+            canvas.style.backgroundColor = '#ffffff';
+            ctx.strokeStyle = '#e5e7eb'; // gray-200
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            // グリッドを描画
+            for (let x = 0; x <= canvas.width; x += 20) {
+                ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height);
+            }
+            for (let y = 0; y <= canvas.height; y += 20) {
+                ctx.moveTo(0, y); ctx.lineTo(canvas.width, y);
+            }
+            ctx.stroke();
+        } else if (currentMode === 'river') {
+            canvas.style.backgroundColor = '#f4fbf0'; // 薄い緑（陸地）
+            const cx = canvas.width / 2;
+            
+            // 川を描画
+            ctx.fillStyle = '#93c5fd'; // blue-300
+            ctx.fillRect(cx - 20, 0, 40, canvas.height);
+            
+            // 橋を描画
+            ctx.fillStyle = '#78350f'; // amber-900
+            // 上の橋
+            ctx.fillRect(cx - 25, canvas.height * 0.25 - 10, 50, 20);
+            // 下の橋
+            ctx.fillRect(cx - 25, canvas.height * 0.75 - 10, 50, 20);
+        }
+    }
+
+    // モードに応じた経路の描画関数
+    function drawPath(routeArr, styleColor, lineWidth) {
+        if (routeArr.length === 0) return;
+        
+        ctx.strokeStyle = styleColor;
+        ctx.lineWidth = lineWidth;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        
+        let p1 = cities[routeArr[0]];
+        ctx.moveTo(p1.x, p1.y);
+        
+        for (let i = 1; i < routeArr.length; i++) {
+            let p2 = cities[routeArr[i]];
+            
+            if (currentMode === 'euclidean') {
+                ctx.lineTo(p2.x, p2.y);
+            } else if (currentMode === 'manhattan') {
+                // L字型に描画（X方向に進んでからY方向に進む）
+                ctx.lineTo(p2.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+            } else if (currentMode === 'river') {
+                const cx = canvas.width / 2;
+                // 川を跨ぐかどうかの判定
+                const crossesRiver = (p1.x < cx && p2.x > cx) || (p1.x > cx && p2.x < cx);
+                
+                if (crossesRiver) {
+                    const b1 = {x: cx, y: canvas.height * 0.25}; // 上の橋
+                    const b2 = {x: cx, y: canvas.height * 0.75}; // 下の橋
+                    
+                    // どちらの橋を通るのが近いか計算
+                    const distB1 = Math.sqrt((p1.x - b1.x)**2 + (p1.y - b1.y)**2) + Math.sqrt((b1.x - p2.x)**2 + (b1.y - p2.y)**2);
+                    const distB2 = Math.sqrt((p1.x - b2.x)**2 + (p1.y - b2.y)**2) + Math.sqrt((b2.x - p2.x)**2 + (b2.y - p2.y)**2);
+                    
+                    if (distB1 < distB2) {
+                        ctx.lineTo(b1.x, b1.y);
+                    } else {
+                        ctx.lineTo(b2.x, b2.y);
+                    }
+                }
+                ctx.lineTo(p2.x, p2.y);
+            }
+            p1 = p2;
+        }
+        ctx.stroke();
+    }
+
+    // 描画関数 (探索中のルートを半透明で描画する機能を統合)
+    function draw(currentTestRoute = null) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        drawBackground();
+
+        // これまでのベストルート（青色・太線）
+        if (bestRoute.length > 0) {
+            drawPath(bestRoute, '#3b82f6', 3);
+        }
+
+        // 現在探索中のルート（赤色・細線・半透明）
+        if (currentTestRoute && currentTestRoute.length > 0) {
+            drawPath(currentTestRoute, 'rgba(239, 68, 68, 0.4)', 1);
+        }
+
+        // 都市（点）の描画
+        cities.forEach((city, index) => {
+            // シャドウ
+            ctx.beginPath();
+            ctx.arc(city.x, city.y, 8, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.1)';
+            ctx.fill();
+
+            // 本体
+            ctx.beginPath();
+            ctx.arc(city.x, city.y, 6, 0, Math.PI * 2);
+            // 出発点は色を変える
+            ctx.fillStyle = (index === 0) ? '#ef4444' : '#1e40af'; 
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // ラベル
+            ctx.fillStyle = '#1e3a8a';
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText(index.toString(), city.x + 10, city.y - 10);
+        });
+    }
+
+    // 2点間の距離（モードに応じて計算方法を変える）
+    function calculateDistance(p1, p2) {
+        if (currentMode === 'euclidean') {
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        } else if (currentMode === 'manhattan') {
+            return Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y);
+        } else if (currentMode === 'river') {
+            const cx = canvas.width / 2;
+            const crossesRiver = (p1.x < cx && p2.x > cx) || (p1.x > cx && p2.x < cx);
+            
+            if (crossesRiver) {
+                const b1 = {x: cx, y: canvas.height * 0.25};
+                const b2 = {x: cx, y: canvas.height * 0.75};
+                
+                const distB1 = Math.sqrt((p1.x - b1.x)**2 + (p1.y - b1.y)**2) + Math.sqrt((b1.x - p2.x)**2 + (b1.y - p2.y)**2);
+                const distB2 = Math.sqrt((p1.x - b2.x)**2 + (p1.y - b2.y)**2) + Math.sqrt((b2.x - p2.x)**2 + (b2.y - p2.y)**2);
+                
+                return Math.min(distB1, distB2);
+            } else {
+                // 跨がない場合は直線距離
+                const dx = p1.x - p2.x;
+                const dy = p1.y - p2.y;
+                return Math.sqrt(dx * dx + dy * dy);
+            }
+        }
+        return 0;
+    }
+
+    // 順列生成（Heap's Algorithm）
+    function* permute(arr, n = arr.length) {
+        if (n <= 1) yield arr.slice();
+        else {
+            for (let i = 0; i < n - 1; i++) {
+                yield* permute(arr, n - 1);
+                const j = n % 2 === 0 ? i : 0;
+                [arr[n - 1], arr[j]] = [arr[j], arr[n - 1]];
+            }
+            yield* permute(arr, n - 1);
+        }
+    }
+
+    // TSPを解く（総当たり - アニメーション版）
+    function solveTSP() {
+        const n = cities.length;
+        const statusMsg = document.getElementById('statusMessage');
+        const progressBar = document.getElementById('progressBar');
+        const progressContainer = document.getElementById('progressContainer');
+
+        if (isCalculating) {
+            cancelCalculation();
+            statusMsg.textContent = '計算をキャンセルしました';
+            statusMsg.style.color = '#dc2626';
+            draw();
+            return;
+        }
+
+        if (n < 3) {
+            statusMsg.textContent = '少なくとも3つの都市を配置してください';
+            return;
+        }
+        if (n > MAX_COMPUTABLE_CITIES) {
+            return; // UIで制限しているが念のため
+        }
+
+        // UIを計算中状態に変更
+        isCalculating = true;
+        bestRoute = [];
+        testedRoutesCount = 0n;
+        totalRoutesToTest = factorial(BigInt(n - 1)); // 視覚的インパクトのため逆順も描画する
+        
+        document.getElementById('solveBtnText').textContent = '計算をストップ';
+        document.getElementById('solveBtn').classList.replace('bg-blue-600', 'bg-red-600');
+        document.getElementById('solveBtn').classList.replace('hover:bg-blue-700', 'hover:bg-red-700');
+        document.getElementById('addBtn').disabled = true;
+        
+        progressContainer.classList.remove('hidden');
+        progressBar.style.width = '0%';
+        statusMsg.style.color = '#2563eb';
+        
+        const startTime = performance.now();
+        
+        // 距離マトリックスの事前計算（高速化）
+        const dMatrix = Array(n).fill(null).map(() => Array(n).fill(0));
+        for(let i=0; i<n; i++) {
+            for(let j=0; j<n; j++) {
+                dMatrix[i][j] = calculateDistance(cities[i], cities[j]);
+            }
+        }
+
+        // ジェネレータの初期化
+        const others = Array.from({length: n - 1}, (_, i) => i + 1);
+        const permGenerator = permute(others);
+        let minDistance = Infinity;
+
+        // 1フレームあたりの処理回数（都市数が多いほど高速に回さないと終わらない）
+        // 描画のチラツキを見せるために適度に調整
+        const batchSize = n <= 6 ? 1 : (n <= 8 ? 50 : 1000);
+
+        function calcLoop() {
+            if (!isCalculating) return;
+
+            let currentTestRoute = null;
+            let done = false;
+
+            // batchSize回だけ裏で計算を進める
+            for (let step = 0; step < batchSize; step++) {
+                const result = permGenerator.next();
+                if (result.done) {
+                    done = true;
+                    break;
+                }
+                
+                testedRoutesCount++;
+                const p = result.value;
+                
+                let currentDist = 0;
+                let prevNode = 0; // 出発点
+
+                for (let i = 0; i < p.length; i++) {
+                    const currentNode = p[i];
+                    currentDist += dMatrix[prevNode][currentNode];
+                    prevNode = currentNode;
+                    
+                    // 枝刈り（アニメーションを見せるため、あえて枝刈り条件を緩くするか、枝刈り後も描画用データは作る）
+                    if (currentDist >= minDistance) break; 
+                }
+                
+                // 最後の都市から出発点(0)に戻る距離を足す
+                currentDist += dMatrix[prevNode][0];
+
+                if (currentDist < minDistance) {
+                    minDistance = currentDist;
+                    bestRoute = [0, ...p, 0];
+                }
+
+                // 描画用に最後のルートを記録
+                if (step === batchSize - 1 || n <= 6) {
+                    currentTestRoute = [0, ...p, 0];
+                }
+            }
+
+            // 進捗の更新
+            const progressRatio = Number((testedRoutesCount * 10000n) / totalRoutesToTest) / 100;
+            progressBar.style.width = `${progressRatio}%`;
+            
+            // カンマ区切りの文字列
+            const testedStr = testedRoutesCount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+            const totalStr = totalRoutesToTest.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+            statusMsg.innerHTML = `探索中... <span class="font-mono">${testedStr}</span> / ${totalStr} 通り`;
+
+            // 描画更新
+            draw(currentTestRoute);
+
+            if (!done) {
+                // 次のフレームへ
+                animationId = requestAnimationFrame(calcLoop);
+            } else {
+                // 計算完了
+                isCalculating = false;
+                const endTime = performance.now();
+                const timeTaken = ((endTime - startTime) / 1000).toFixed(2);
+                
+                document.getElementById('solveBtnText').textContent = '総当たり過程をアニメーション計算';
+                document.getElementById('solveBtn').classList.replace('bg-red-600', 'bg-blue-600');
+                document.getElementById('solveBtn').classList.replace('hover:bg-red-700', 'hover:bg-blue-700');
+                document.getElementById('addBtn').disabled = false;
+                
+                statusMsg.style.color = '#059669'; // text-green-600
+                statusMsg.textContent = `探索完了！ 凄まじい数の無駄なルートを裏で調べていました。（${timeTaken} 秒）`;
+                draw(); // 最終結果のみ描画
+            }
+        }
+
+        // アニメーションループ開始
+        animationId = requestAnimationFrame(calcLoop);
+    }
+
+    // コードのコピー機能
+    function copyCode() {
+        // 表示用に装飾されたHTMLタグを除去した純粋なテキストを取得
+        const rawCode = `import itertools
+import math
+import time
+
+def calculate_distance(city1, city2):
+    # 【モード1】直線距離（ピタゴラスの定理）
+    return math.sqrt((city1[0] - city2[0])**2 + (city1[1] - city2[1])**2)
+
+    # 【モード2】碁盤目状の距離（マンハッタン距離）の場合は上を消して下を使う
+    # return abs(city1[0] - city2[0]) + abs(city1[1] - city2[1])
+
+def solve_tsp_brute_force(cities):
+    n = len(cities)
+    if n <= 2: return 0, list(range(n))
+
+    cities_idx = list(range(n))
+    shortest_distance = float('inf')
+    best_route = []
+
+    # 出発点を最初の都市[0]に固定して順列を作成
+    # (N-1)! 通りの組み合わせをすべて調べる
+    for p in itertools.permutations(cities_idx[1:]):
+        route = [cities_idx[0]] + list(p)
+        
+        # このルートの合計距離を計算
+        current_distance = 0
+        for i in range(n):
+            current_distance += calculate_distance(
+                cities[route[i]], 
+                cities[route[(i+1)%n]] # 最後は出発点に戻る
+            )
+        
+        # 今までの最短記録より短ければ更新
+        if current_distance < shortest_distance:
+            shortest_distance = current_distance
+            best_route = route
+            
+    # 出発点を最後に追加してルートを閉じる
+    best_route.append(best_route[0])
+    return shortest_distance, best_route
+
+# テスト用データ (X, Y)
+cities = [
+    (10, 20), (50, 80), (90, 30), (30, 70), 
+    (60, 10), (80, 90), (20, 50), (70, 60)
+]
+# ※都市数を11や12に増やすと実行が終わらなくなります！
+
+print(f"都市の数: {len(cities)}")
+start_time = time.time()
+
+dist, route = solve_tsp_brute_force(cities)
+
+end_time = time.time()
+print(f"最短距離: {dist:.2f}")
+print(f"最適ルート(インデックス): {route}")
+print(f"計算にかかった時間: {end_time - start_time:.4f} 秒")`;
+
+        const textarea = document.createElement('textarea');
+        textarea.value = rawCode;
+        document.body.appendChild(textarea);
+        textarea.select();
+        
+        try {
+            document.execCommand('copy');
+            const btn = document.getElementById('copyBtn');
+            const originalText = btn.innerText;
+            btn.innerText = 'コピーしました！';
+            btn.style.backgroundColor = '#10b981'; // green
+            
+            setTimeout(() => {
+                btn.innerText = originalText;
+                btn.style.backgroundColor = '#3b82f6'; // blue
+            }, 2000);
+        } catch (err) {
+            alert('コピーに失敗しました');
+        }
+        
+        document.body.removeChild(textarea);
+    }
+</script>
+
+</body>
+</html>
